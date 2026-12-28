@@ -4,6 +4,7 @@ import {
   Check, RotateCcw, ChevronLeft, ChevronRight, Lock, Loader2,
   MoreHorizontal, SlidersHorizontal, Star
 } from 'lucide-react';
+import { ReadingGoalCard } from './ReadingGoal.jsx';
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const FEATURED_GENRES = ['Horror', 'Adventure', 'Romance', 'Fantasy'];
@@ -215,16 +216,15 @@ export default function App() {
           <>
             {tab === 'home' && (
               <div className="space-y-9">
-                {currentGoal && (
-                  <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <GoalBar
-                      label={`${currentYear} Reading Goal`}
-                      value={finishedBooks.length}
-                      target={currentGoal.booksTarget}
-                      accent="from-indigo-500 to-violet-500"
-                    />
-                  </section>
-                )}
+                <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <ReadingGoalCard
+                    year={currentYear}
+                    value={finishedBooks.length}
+                    target={currentGoal?.booksTarget || 0}
+                    headers={headers}
+                    onSaved={loadLibrary}
+                  />
+                </section>
 
                 <ShelfRow
                   title="Continue Watching"
@@ -583,26 +583,6 @@ function PasscodeScreen({ onSave }) {
           Unlock
         </button>
       </form>
-    </div>
-  );
-}
-
-function GoalBar({ label, value, target, accent = 'from-rose-500 to-orange-400' }) {
-  const pct = target > 0 ? Math.min(100, Math.round((value / target) * 100)) : 0;
-  return (
-    <div className="bg-zinc-900/70 backdrop-blur border border-white/10 rounded-2xl p-4 sm:p-5 space-y-2.5">
-      <div className="flex justify-between items-baseline text-sm">
-        <span className="text-zinc-200 font-semibold">{label}</span>
-        <span className="text-zinc-400 text-xs sm:text-sm">
-          {value} / {target || '?'} <span className="text-white font-medium">({pct}%)</span>
-        </span>
-      </div>
-      <div className="h-2.5 bg-zinc-800 rounded-full overflow-hidden">
-        <div
-          className={`h-full bg-gradient-to-r ${accent} rounded-full transition-all duration-500`}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
     </div>
   );
 }
