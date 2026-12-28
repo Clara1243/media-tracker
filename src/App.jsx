@@ -12,7 +12,7 @@ const extractYear = (value) => {
   if (value == null || value === '') return '';
   if (Array.isArray(value)) return extractYear(value[0]);
   if (typeof value === 'object') return extractYear(value.start ?? value.name ?? '');
-  const match = String(value).match(/\d{4}/);
+  const match = String(value).match(/\b(?:19|20)\d{2}\b/);
   return match ? match[0] : '';
 };
 
