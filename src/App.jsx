@@ -4,8 +4,21 @@ import {
   Check, RotateCcw, ChevronLeft, ChevronRight, Lock, Loader2,
   MoreHorizontal, SlidersHorizontal, Star
 } from 'lucide-react';
+import { ReadingGoalCard } from './ReadingGoal.jsx';
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
+
+const extractYear = (value) => {
+  if (value == null || value === '') return '';
+  if (Array.isArray(value)) return extractYear(value[0]);
+  if (typeof value === 'object') return extractYear(value.start ?? value.name ?? '');
+  const match = String(value).match(/\b(?:19|20)\d{2}\b/);
+  return match ? match[0] : '';
+};
+
+// Prefer the Notion "Year" property; fall back to the finish dates when it is empty.
+const bookFinishYear = (book) =>
+  extractYear(book.year) || extractYear(book.lastFinished) || extractYear(book.dateFinished);
 const FEATURED_GENRES = ['Horror', 'Adventure', 'Romance', 'Fantasy'];
 
 const NAV_ITEMS = [
@@ -101,7 +114,9 @@ export default function App() {
 
   const currentYear = String(new Date().getFullYear());
   const currentGoal = data.goals.find((g) => g.year.includes(currentYear));
-  const finishedBooks = data.books.filter((b) => b.status === 'Finished');
+  const finishedBooks = data.books.filter(
+    (b) => b.status === 'Finished' && bookFinishYear(b) === currentYear,
+  );
   const finishedMovies = data.movies.filter((m) => m.status === 'Finished');
 
   const watching = data.movies.filter((m) => m.status === 'Watching');
@@ -215,16 +230,15 @@ export default function App() {
           <>
             {tab === 'home' && (
               <div className="space-y-9">
-                {currentGoal && (
-                  <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <GoalBar
-                      label={`${currentYear} Reading Goal`}
-                      value={finishedBooks.length}
-                      target={currentGoal.booksTarget}
-                      accent="from-indigo-500 to-violet-500"
-                    />
-                  </section>
-                )}
+                <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <ReadingGoalCard
+                    year={currentYear}
+                    value={finishedBooks.length}
+                    target={currentGoal?.booksTarget || 0}
+                    headers={headers}
+                    onSaved={loadLibrary}
+                  />
+                </section>
 
                 <ShelfRow
                   title="Continue Watching"
@@ -583,26 +597,6 @@ function PasscodeScreen({ onSave }) {
           Unlock
         </button>
       </form>
-    </div>
-  );
-}
-
-function GoalBar({ label, value, target, accent = 'from-rose-500 to-orange-400' }) {
-  const pct = target > 0 ? Math.min(100, Math.round((value / target) * 100)) : 0;
-  return (
-    <div className="bg-zinc-900/70 backdrop-blur border border-white/10 rounded-2xl p-4 sm:p-5 space-y-2.5">
-      <div className="flex justify-between items-baseline text-sm">
-        <span className="text-zinc-200 font-semibold">{label}</span>
-        <span className="text-zinc-400 text-xs sm:text-sm">
-          {value} / {target || '?'} <span className="text-white font-medium">({pct}%)</span>
-        </span>
-      </div>
-      <div className="h-2.5 bg-zinc-800 rounded-full overflow-hidden">
-        <div
-          className={`h-full bg-gradient-to-r ${accent} rounded-full transition-all duration-500`}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
     </div>
   );
 }

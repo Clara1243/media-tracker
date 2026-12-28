@@ -37,6 +37,21 @@ export default async function handler(req, res) {
       };
     });
 
+    const normalizeId = (id) => String(id).replace(/-/g, '');
+    const goalYearById = new Map(
+      goalPages.map((p) => {
+        const pr = p.properties || {};
+        const titleKey = Object.keys(pr).find((k) => pr[k].type === 'title');
+        return [normalizeId(p.id), titleKey ? readProp(pr[titleKey]) : ''];
+      }),
+    );
+    // "Year" is a relation to the Goals database, so map the linked goal page IDs to their year titles.
+    const resolveYear = (raw) => {
+      if (!Array.isArray(raw)) return raw ?? null;
+      const years = raw.map((id) => goalYearById.get(normalizeId(id))).filter(Boolean);
+      return years.length ? years.join(', ') : null;
+    };
+
     const books = bookPages.map((p) => {
       const pr = p.properties || {};
       return {
@@ -52,6 +67,7 @@ export default async function handler(req, res) {
         rating: readProp(pr['Rating']),
         dateFinished: readProp(pr['Date Finished']),
         lastFinished: readProp(pr['Last Finished']),
+        year: resolveYear(readProp(pr['Year'])),
         revisitCount: readProp(pr['Re-read / Re-watch Count']) ?? 0,
         reviewSnippet: readProp(pr['Review Snippet']) || '',
         authorIds: readProp(pr['Author']) || [],
@@ -76,7 +92,7 @@ export default async function handler(req, res) {
       return {
         id: p.id,
         year: titleKey ? readProp(pr[titleKey]) : '',
-        booksTarget: readProp(pr['Books Target']) ?? 0,
+        booksTarget: readProp(pr['Book Target'] ?? pr['Books Target']) ?? 0,
         moviesTarget: readProp(pr['Movies Target']) ?? 0,
         dramasTarget: readProp(pr['Dramas Target']) ?? 0,
       };
