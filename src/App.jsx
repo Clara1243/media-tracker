@@ -223,12 +223,6 @@ export default function App() {
                       target={currentGoal.booksTarget}
                       accent="from-indigo-500 to-violet-500"
                     />
-                    <GoalBar
-                      label={`${currentYear} Watching Goal`}
-                      value={finishedMovies.length}
-                      target={currentGoal.moviesTarget + currentGoal.dramasTarget}
-                      accent="from-rose-500 to-orange-400"
-                    />
                   </section>
                 )}
 
