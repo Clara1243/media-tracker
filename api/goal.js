@@ -20,8 +20,9 @@ export default async function handler(req, res) {
     const props = db.properties || {};
     const titleKey = Object.keys(props).find((k) => props[k].type === 'title');
     if (!titleKey) throw new Error('Goals database has no title property');
-    if (props['Books Target']?.type !== 'number') {
-      throw new Error('Goals database needs a "Books Target" number property');
+    const targetKey = ['Book Target', 'Books Target'].find((k) => props[k]?.type === 'number');
+    if (!targetKey) {
+      throw new Error('Goals database needs a "Book Target" number property');
     }
 
     const pages = await queryAllPages(dbId);
@@ -30,7 +31,7 @@ export default async function handler(req, res) {
     if (existing) {
       await notionFetch(`/pages/${existing.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ properties: { 'Books Target': { number: target } } }),
+        body: JSON.stringify({ properties: { [targetKey]: { number: target } } }),
       });
       return res.status(200).json({ ok: true, id: existing.id, booksTarget: target });
     }
@@ -41,7 +42,7 @@ export default async function handler(req, res) {
         parent: { database_id: dbId },
         properties: {
           [titleKey]: { title: [{ text: { content: year } }] },
-          'Books Target': { number: target },
+          [targetKey]: { number: target },
         },
       }),
     });

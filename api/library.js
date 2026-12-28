@@ -76,7 +76,7 @@ export default async function handler(req, res) {
       return {
         id: p.id,
         year: titleKey ? readProp(pr[titleKey]) : '',
-        booksTarget: readProp(pr['Books Target']) ?? 0,
+        booksTarget: readProp(pr['Book Target'] ?? pr['Books Target']) ?? 0,
         moviesTarget: readProp(pr['Movies Target']) ?? 0,
         dramasTarget: readProp(pr['Dramas Target']) ?? 0,
       };
