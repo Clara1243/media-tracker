@@ -52,6 +52,7 @@ export default async function handler(req, res) {
         rating: readProp(pr['Rating']),
         dateFinished: readProp(pr['Date Finished']),
         lastFinished: readProp(pr['Last Finished']),
+        year: readProp(pr['Year']) ?? null,
         revisitCount: readProp(pr['Re-read / Re-watch Count']) ?? 0,
         reviewSnippet: readProp(pr['Review Snippet']) || '',
         authorIds: readProp(pr['Author']) || [],

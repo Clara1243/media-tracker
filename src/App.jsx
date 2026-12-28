@@ -7,6 +7,18 @@ import {
 import { ReadingGoalCard } from './ReadingGoal.jsx';
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
+
+const extractYear = (value) => {
+  if (value == null || value === '') return '';
+  if (Array.isArray(value)) return extractYear(value[0]);
+  if (typeof value === 'object') return extractYear(value.start ?? value.name ?? '');
+  const match = String(value).match(/\d{4}/);
+  return match ? match[0] : '';
+};
+
+// Prefer the Notion "Year" property; fall back to the finish dates when it is empty.
+const bookFinishYear = (book) =>
+  extractYear(book.year) || extractYear(book.lastFinished) || extractYear(book.dateFinished);
 const FEATURED_GENRES = ['Horror', 'Adventure', 'Romance', 'Fantasy'];
 
 const NAV_ITEMS = [
@@ -102,7 +114,9 @@ export default function App() {
 
   const currentYear = String(new Date().getFullYear());
   const currentGoal = data.goals.find((g) => g.year.includes(currentYear));
-  const finishedBooks = data.books.filter((b) => b.status === 'Finished');
+  const finishedBooks = data.books.filter(
+    (b) => b.status === 'Finished' && bookFinishYear(b) === currentYear,
+  );
   const finishedMovies = data.movies.filter((m) => m.status === 'Finished');
 
   const watching = data.movies.filter((m) => m.status === 'Watching');
