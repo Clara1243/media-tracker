@@ -1,4 +1,4 @@
-import { checkAuth, getDbSchema, formatProp, notionFetch } from './_notion.js';
+import { checkAuth, getDbSchema, toProps, notionFetch } from './_notion.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'PATCH') return res.status(405).json({ error: 'Method not allowed' });
@@ -12,25 +12,18 @@ export default async function handler(req, res) {
   try {
     const dbId = kind === 'books' ? process.env.BOOKS_DB_ID : process.env.MOVIES_DB_ID;
     const schema = await getDbSchema(dbId);
-    const props = {};
-
     const mapping = {
-      status: 'Status',
-      currentEp: 'Current Ep',
-      currentPage: 'Current Page',
-      rating: 'Rating',
-      dateFinished: 'Date Finished',
-      lastFinished: 'Last Finished',
-      revisitCount: 'Re-read / Re-watch Count',
-      reviewSnippet: 'Review Snippet',
+      title: 'Title', genre: 'Genre', format: 'Format', platform: 'Platform', type: 'Type',
+      totalPages: 'Total Pages', totalEps: 'Total Eps',
+      status: 'Status', currentEp: 'Current Ep', currentPage: 'Current Page', rating: 'Rating',
+      dateFinished: 'Date Finished', lastFinished: 'Last Finished',
+      revisitCount: 'Revisit Count', reviewSnippet: 'Review Snippet',
     };
-
+    const values = {};
     for (const [key, val] of Object.entries(updates)) {
-      const colName = mapping[key];
-      if (!colName) continue;
-      const formatted = formatProp(schema, colName, val);
-      if (formatted) props[colName] = formatted;
+      if (mapping[key] && val !== undefined) values[mapping[key]] = val;
     }
+    const props = toProps(schema, values);
 
     await notionFetch(`/pages/${pageId}`, {
       method: 'PATCH',

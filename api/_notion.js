@@ -118,3 +118,46 @@ export function readCover(page, picProp) {
     null
   );
 }
+
+// Notion column names carry trailing spaces or differ between databases.
+const ALIASES = { 'Re-read': 'Revisit Count', 'Rewatch Count': 'Revisit Count', 'Re-read / Re-watch Count': 'Revisit Count' };
+const canonical = (name) => ALIASES[name.trim()] || name.trim();
+
+export const tidy = (props = {}) =>
+  Object.fromEntries(Object.entries(props).map(([k, v]) => [canonical(k), v]));
+
+// Turn { canonicalName: value } into Notion properties under the real column names.
+export function toProps(schema, values) {
+  const out = {};
+  for (const real of Object.keys(schema)) {
+    const name = canonical(real);
+    if (!(name in values)) continue;
+    const value = values[name];
+    const type = schema[real];
+    if (value === null && (type === 'number' || type === 'date')) out[real] = { [type]: null };
+    else if (value === '' && type === 'url') continue;
+    else if (value === '' && type === 'rich_text') out[real] = { rich_text: [] };
+    else {
+      const formatted = formatProp(schema, real, value);
+      if (formatted) out[real] = formatted;
+    }
+  }
+  return out;
+}
+
+// Find this year's page in the Goals database, creating it if missing.
+export async function ensureYearId() {
+  const dbId = process.env.GOALS_DB_ID;
+  if (!dbId) return null;
+  const year = new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date());
+  const schema = await getDbSchema(dbId);
+  const titleKey = Object.keys(schema).find((k) => schema[k] === 'title');
+  const pages = await queryAllPages(dbId);
+  const found = pages.find((p) => readProp(p.properties?.[titleKey]) === year);
+  if (found) return found.id;
+  const created = await notionFetch('/pages', {
+    method: 'POST',
+    body: JSON.stringify({ parent: { database_id: dbId }, properties: { [titleKey]: formatProp(schema, titleKey, year) } }),
+  });
+  return created.id;
+}
