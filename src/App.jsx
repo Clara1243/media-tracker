@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Home, Film, BookOpen, Users, Sparkles, Plus, X, Search,
-  Check, RotateCcw, ChevronLeft, ChevronRight, Lock, Loader2,
-  MoreHorizontal, SlidersHorizontal, Star
+  Home, Film, BookOpen, Users, Plus, X, Search,
+  Check, RotateCcw, Loader2,
+  MoreHorizontal, SlidersHorizontal, Star, Pencil
 } from 'lucide-react';
 import { ReadingGoalCard } from './ReadingGoal.jsx';
+import EntryForm from './EntryForm.jsx';
+import { WrappedCard, WrappedPage } from './Wrapped.jsx';
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
@@ -26,7 +28,6 @@ const NAV_ITEMS = [
   { id: 'movies', label: 'Movies', Icon: Film },
   { id: 'books', label: 'Books', Icon: BookOpen },
   { id: 'creators', label: 'Creators', Icon: Users },
-  { id: 'wrapped', label: 'Wrapped', Icon: Sparkles },
 ];
 
 export default function App() {
@@ -43,7 +44,7 @@ export default function App() {
   const [showGenreModal, setShowGenreModal] = useState(false);
   const [bookFilter, setBookFilter] = useState('All');
   const [creatorRole, setCreatorRole] = useState('All');
-  const [wrappedSlide, setWrappedSlide] = useState(0);
+  const [editingItem, setEditingItem] = useState(null);
 
   const headers = useMemo(
     () => ({ 'Content-Type': 'application/json', 'x-passcode': passcode }),
@@ -82,11 +83,16 @@ export default function App() {
   }, [passcode]);
 
   async function updateItem(item, updates) {
-    await fetch('/api/update', {
+    const r = await fetch('/api/update', {
       method: 'PATCH',
       headers,
       body: JSON.stringify({ pageId: item.id, kind: item.kind, updates }),
     });
+    if (!r.ok) {
+      const message = (await r.json().catch(() => ({}))).error || 'Update failed';
+      setError(message);
+      throw new Error(message);
+    }
     await loadLibrary();
     setSelected((prev) => (prev && prev.id === item.id ? { ...prev, ...updates } : prev));
   }
@@ -117,7 +123,10 @@ export default function App() {
   const finishedBooks = data.books.filter(
     (b) => b.status === 'Finished' && bookFinishYear(b) === currentYear,
   );
-  const finishedMovies = data.movies.filter((m) => m.status === 'Finished');
+  const finishedMovies = data.movies.filter(
+    (m) => m.status === 'Finished' &&
+      (extractYear(m.year) || extractYear(m.lastFinished) || extractYear(m.dateFinished)) === currentYear,
+  );
 
   const watching = data.movies.filter((m) => m.status === 'Watching');
   const reading = data.books.filter((b) => b.status === 'Reading');
@@ -241,6 +250,7 @@ export default function App() {
                 </section>
 
                 <ShelfRow
+                  onEdit={setEditingItem}
                   title="Continue Watching"
                   items={watching.length ? watching : data.movies.slice(0, 10)}
                   onSelect={setSelected}
@@ -252,7 +262,9 @@ export default function App() {
                   title="Currently Reading"
                   items={reading.length ? reading : data.books.slice(0, 10)}
                   onSelect={setSelected}
+                  onEdit={setEditingItem}
                 />
+                <WrappedCard year={currentYear} unlocked={wrappedUnlocked} onOpen={() => { setTab('wrapped'); window.scrollTo(0, 0); }} />
               </div>
             )}
 
@@ -297,7 +309,7 @@ export default function App() {
                   </span>
                 </div>
 
-                <PosterGrid items={filteredMovies} onSelect={setSelected} />
+                <PosterGrid items={filteredMovies} onSelect={setSelected} onEdit={setEditingItem} />
               </section>
             )}
 
@@ -313,7 +325,7 @@ export default function App() {
                     />
                   ))}
                 </div>
-                <PosterGrid items={filteredBooks} onSelect={setSelected} />
+                <PosterGrid items={filteredBooks} onSelect={setSelected} onEdit={setEditingItem} />
               </section>
             )}
 
@@ -367,25 +379,9 @@ export default function App() {
               </section>
             )}
 
-            {tab === 'wrapped' &&
-              (wrappedUnlocked ? (
-                <WrappedDeck
-                  year={currentYear}
-                  books={finishedBooks}
-                  movies={finishedMovies}
-                  creators={filteredCreators}
-                  slide={wrappedSlide}
-                  setSlide={setWrappedSlide}
-                />
-              ) : (
-                <div className="bg-zinc-900/70 border border-white/10 rounded-3xl p-12 text-center space-y-3 max-w-lg mx-auto">
-                  <Lock className="w-10 h-10 mx-auto text-zinc-500" />
-                  <h2 className="text-xl font-semibold">Annual Wrapped Unlocks Dec 15</h2>
-                  <p className="text-sm text-zinc-400">
-                    Come back in mid-December to view your {currentYear} year-in-review cards.
-                  </p>
-                </div>
-              ))}
+            {tab === 'wrapped' && (
+              <WrappedPage year={currentYear} books={finishedBooks} movies={finishedMovies} onBack={() => setTab('home')} onSelect={setSelected} />
+            )}
           </>
         )}
       </main>
@@ -438,6 +434,20 @@ export default function App() {
           onClose={() => setSelected(null)}
           onUpdate={(u) => updateItem(selected, u)}
         />
+      )}
+
+      {editingItem && (
+        <Sheet title="Edit details" onClose={() => setEditingItem(null)}>
+          <EditForm
+            item={editingItem}
+            onCancel={() => setEditingItem(null)}
+            onSave={async (u) => {
+              await updateItem(editingItem, u);
+              setSelected(null);
+              setEditingItem(null);
+            }}
+          />
+        </Sheet>
       )}
 
       {showAdd && (
@@ -601,15 +611,56 @@ function PasscodeScreen({ onSave }) {
   );
 }
 
-function ShelfRow({ title, items, onSelect, onQuickEp }) {
+function Sheet({ title, onClose, children }) {
+  return (
+    <div className="fixed inset-0 z-[60] bg-black/80 flex items-end sm:items-center justify-center sm:p-4">
+      <div className="bg-zinc-900 border border-white/10 rounded-t-3xl sm:rounded-3xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-5 pb-safe space-y-4">
+        <div className="flex justify-between items-center">
+          <h2 className="display text-lg font-bold">{title}</h2>
+          <button onClick={onClose} aria-label="Close" className="p-1.5 rounded-full hover:bg-white/10 cursor-pointer"><X className="w-5 h-5" /></button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function EditForm({ item, onSave, onCancel }) {
+  const books = item.kind === 'books';
+  const initial = { ...item, current: books ? item.currentPage : item.currentEp, total: books ? item.totalPages : item.totalEps };
+  return (
+    <EntryForm
+      kind={item.kind}
+      initial={initial}
+      submitLabel="Save changes"
+      onCancel={onCancel}
+      onSubmit={(v) => {
+        const finishedNow = v.status === 'Finished' && item.status !== 'Finished';
+        return onSave({
+          title: v.title,
+          genre: v.genre,
+          status: v.status,
+          rating: v.rating === '' ? null : Number(v.rating),
+          reviewSnippet: v.reviewSnippet || '',
+          ...(books
+            ? { format: v.format, totalPages: Number(v.total), currentPage: Number(v.current) }
+            : { platform: v.platform, type: v.type, totalEps: Number(v.total), currentEp: Number(v.current) }),
+          ...(finishedNow ? { dateFinished: todayISO(), lastFinished: todayISO() } : {}),
+        });
+      }}
+    />
+  );
+}
+
+function ShelfRow({ title, items, onSelect, onQuickEp, onEdit }) {
   if (!items.length) return null;
   return (
     <section className="space-y-3.5">
-      <h2 className="text-lg sm:text-xl font-semibold tracking-tight">{title}</h2>
+      <h2 className="display text-xl sm:text-2xl font-bold">{title}</h2>
       <div className="flex gap-3.5 sm:gap-4 overflow-x-auto no-scrollbar pb-2 snap-x">
         {items.map((item) => (
           <div key={item.id} className="w-36 sm:w-44 shrink-0 snap-start space-y-2">
-            <PosterCard item={item} onSelect={onSelect} />
+            <PosterCard item={item} onSelect={onSelect} onEdit={onEdit} />
             {onQuickEp && item.kind === 'movies' && item.status === 'Watching' && (
               <button
                 onClick={(e) => {
@@ -628,7 +679,7 @@ function ShelfRow({ title, items, onSelect, onQuickEp }) {
   );
 }
 
-function PosterGrid({ items, onSelect }) {
+function PosterGrid({ items, onSelect, onEdit }) {
   if (!items.length) {
     return (
       <div className="text-sm text-zinc-500 py-16 text-center bg-zinc-900/40 border border-white/5 rounded-2xl">
@@ -639,13 +690,13 @@ function PosterGrid({ items, onSelect }) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 sm:gap-5">
       {items.map((item) => (
-        <PosterCard key={item.id} item={item} onSelect={onSelect} />
+        <PosterCard key={item.id} item={item} onSelect={onSelect} onEdit={onEdit} />
       ))}
     </div>
   );
 }
 
-function PosterCard({ item, onSelect }) {
+function PosterCard({ item, onSelect, onEdit }) {
   const pct =
     item.kind === 'books'
       ? item.totalPages > 0
@@ -656,6 +707,14 @@ function PosterCard({ item, onSelect }) {
       : 0;
 
   return (
+    <div className="relative">
+    <button
+      onClick={() => onEdit(item)}
+      aria-label={`Edit ${item.title}`}
+      className="absolute z-10 top-2 left-2 w-9 h-9 rounded-full bg-black/70 hover:bg-rose-600 flex items-center justify-center cursor-pointer"
+    >
+      <Pencil className="w-4 h-4" />
+    </button>
     <button
       onClick={() => onSelect(item)}
       className="text-left group w-full space-y-2 focus:outline-none cursor-pointer"
@@ -695,10 +754,15 @@ function PosterCard({ item, onSelect }) {
         <div className="text-xs text-zinc-400 truncate">
           {item.kind === 'books'
             ? item.format
-            : (item.genre || []).slice(0, 2).join(' · ') || item.type}
+            : (item.genre || []).slice(0, 2).join(', ') || item.type}
+        </div>
+        <div className="text-xs text-rose-300 mt-0.5">
+          {item.status}{pct > 0 && pct < 100 ? `, ${pct}%` : ''}
+          {item.rating != null && <span className="text-amber-300 ml-2">★ {item.rating}</span>}
         </div>
       </div>
     </button>
+    </div>
   );
 }
 
@@ -918,6 +982,7 @@ function AddEntryModal({ headers, onClose, onAdded }) {
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [savingId, setSavingId] = useState(null);
+  const [draft, setDraft] = useState(null);
 
   async function doSearch(e) {
     e.preventDefault();
@@ -936,16 +1001,55 @@ function AddEntryModal({ headers, onClose, onAdded }) {
 
   async function pick(item) {
     setSavingId(item.id);
-    try {
-      await fetch('/api/add', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ kind, item, platform, format }),
-      });
-      onAdded();
-    } finally {
-      setSavingId(null);
+    let details = {};
+    if (kind === 'movie') {
+      const r = await fetch(`/api/search?type=details&mediaType=${item.mediaType}&id=${item.id}`, { headers });
+      if (r.ok) details = await r.json();
     }
+    setDraft({ item, details });
+    setSavingId(null);
+  }
+
+  async function save(v) {
+    const r = await fetch('/api/add', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        kind,
+        item: { ...draft.item, title: v.title, genres: v.genre, total: Number(v.total) || 0 },
+        platform: v.platform,
+        format: v.format,
+        showType: v.type,
+        progress: { status: v.status, current: v.current, rating: v.rating },
+      }),
+    });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Add failed');
+    await onAdded();
+  }
+
+  if (draft) {
+    const { item, details } = draft;
+    const books = kind === 'book';
+    return (
+      <Sheet title="Check details and add" onClose={onClose}>
+        {item.cover && <img src={item.cover} alt="" className="w-20 rounded-xl" />}
+        <EntryForm
+          kind={books ? 'books' : 'movies'}
+          initial={{
+            isNew: true,
+            title: item.title,
+            genre: books ? item.genres : details.genres,
+            total: books ? item.pages : details.totalEps,
+            format,
+            platform,
+            type: item.mediaType === 'tv' ? 'Drama' : 'Movie',
+          }}
+          submitLabel="Add to library"
+          onSubmit={save}
+          onCancel={() => setDraft(null)}
+        />
+      </Sheet>
+    );
   }
 
   return (
@@ -1068,54 +1172,3 @@ function AddEntryModal({ headers, onClose, onAdded }) {
   );
 }
 
-function WrappedDeck({ year, books, movies, creators, slide, setSlide }) {
-  const totalPages = books.reduce((s, b) => s + (b.totalPages || 0), 0);
-  const totalEps = movies.reduce((s, m) => s + (m.totalEps || 1), 0);
-  const topCreator = creators[0];
-  const slides = [
-    {
-      title: `Your ${year} Volume`,
-      big: `${books.length} Books · ${movies.length} Titles`,
-      sub: `${totalPages.toLocaleString()} pages turned and ${totalEps} episodes/films watched.`,
-    },
-    {
-      title: 'Top Creator by Affinity',
-      big: topCreator ? topCreator.name : 'Keep Logging!',
-      sub: topCreator
-        ? `Affinity Score: ${topCreator.affinityScore} across ${topCreator.totalWorks} completed works.`
-        : 'Rate more items to unlock.',
-    },
-    {
-      title: 'Source Breakdown',
-      big: `${books.filter((b) => b.format === 'Kindle').length} Kindle / ${books.filter((b) => b.format === 'Physical').length} Physical`,
-      sub: `Netflix: ${movies.filter((m) => m.platform === 'Netflix').length} · Iyifan: ${movies.filter((m) => m.platform === 'Iyifan').length} · Cinema: ${movies.filter((m) => m.platform === 'Cinema').length}`,
-    },
-  ];
-  const cur = slides[slide];
-  return (
-    <div className="max-w-lg mx-auto bg-gradient-to-br from-rose-950/90 via-zinc-900 to-zinc-950 border border-white/15 rounded-3xl p-8 sm:p-10 text-center space-y-6 shadow-2xl">
-      <div className="text-xs uppercase tracking-[0.2em] text-rose-400 font-semibold">
-        {cur.title}
-      </div>
-      <div className="text-2xl sm:text-3xl font-bold leading-tight">{cur.big}</div>
-      <p className="text-sm text-zinc-300 leading-relaxed">{cur.sub}</p>
-      <div className="flex justify-center items-center gap-4 pt-4">
-        <button
-          onClick={() => setSlide((s) => Math.max(0, s - 1))}
-          className="p-2.5 rounded-full bg-white/10 hover:bg-white/20 transition cursor-pointer"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-        <span className="text-xs text-zinc-400">
-          {slide + 1} / {slides.length}
-        </span>
-        <button
-          onClick={() => setSlide((s) => Math.min(slides.length - 1, s + 1))}
-          className="p-2.5 rounded-full bg-white/10 hover:bg-white/20 transition cursor-pointer"
-        >
-          <ChevronRight className="w-4 h-4" />
-        </button>
-      </div>
-    </div>
-  );
-}

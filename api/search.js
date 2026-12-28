@@ -6,6 +6,16 @@ export default async function handler(req, res) {
   if (!checkAuth(req, res)) return;
   const { type = 'movie', q = '' } = req.query;
   const query = String(q).trim();
+  if (type === 'details') {
+    const { id, mediaType } = req.query;
+    if (!/^\d+$/.test(id || '') || !['movie', 'tv'].includes(mediaType)) return res.status(400).json({ error: 'Bad id' });
+    const r = await fetch(`https://api.themoviedb.org/3/${mediaType}/${id}`, {
+      headers: { Authorization: `Bearer ${process.env.TMDB_READ_TOKEN}`, Accept: 'application/json' },
+    });
+    if (!r.ok) return res.status(502).json({ error: `TMDB ${r.status}` });
+    const d = await r.json();
+    return res.status(200).json({ genres: (d.genres || []).map((g) => g.name), totalEps: mediaType === 'movie' ? 1 : d.number_of_episodes || 1 });
+  }
   if (!query) return res.status(200).json({ results: [] });
 
   try {

@@ -1,24 +1,10 @@
-import { checkAuth, getDbSchema, queryAllPages, formatProp, notionFetch, readProp } from './_notion.js';
+import { checkAuth, getDbSchema, queryAllPages, formatProp, notionFetch, readProp, toProps, ensureYearId } from './_notion.js';
 
 const TMDB_IMG = 'https://image.tmdb.org/t/p/w500';
 const LANG_MAP = {
   en: 'English', zh: 'Chinese', cn: 'Chinese', ko: 'Korean',
   ja: 'Japanese', ms: 'Malay', th: 'Thai', fr: 'French', es: 'Spanish',
 };
-
-async function findGoalId() {
-  if (!process.env.GOALS_DB_ID) return null;
-  const year = String(new Date().getFullYear());
-  const pages = await queryAllPages(process.env.GOALS_DB_ID);
-  for (const p of pages) {
-    for (const prop of Object.values(p.properties || {})) {
-      if (prop.type === 'title' && (readProp(prop) || '').includes(year)) {
-        return p.id;
-      }
-    }
-  }
-  return null;
-}
 
 async function upsertCreators(people, role) {
   if (!people?.length || !process.env.CREATORS_DB_ID) return [];
@@ -60,29 +46,36 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   if (!checkAuth(req, res)) return;
 
-  const { kind, item, platform = 'Netflix', format = 'Kindle', showType } = req.body || {};
+  const { kind, item, platform = 'Netflix', format = 'Kindle', showType, progress = {} } = req.body || {};
   if (!kind || !item) return res.status(400).json({ error: 'Missing kind or item' });
 
   try {
-    const goalId = await findGoalId();
+    const goalId = await ensureYearId();
+    const today = new Date().toISOString().slice(0, 10);
+    const given = (x) => x !== undefined && x !== '' && x !== null;
+    const shared = {
+      ...(given(progress.rating) ? { Rating: Number(progress.rating) } : {}),
+      ...(progress.status === 'Finished' ? { 'Date Finished': today, 'Last Finished': today } : {}),
+      ...(goalId ? { Year: [goalId] } : {}),
+    };
 
     if (kind === 'book') {
       const schema = await getDbSchema(process.env.BOOKS_DB_ID);
       const authorIds = await upsertCreators((item.authors || []).map((name) => ({ name })), 'Author');
-      const props = {
-        Title: formatProp(schema, 'Title', item.title),
-        Pic: formatProp(schema, 'Pic', item.cover),
-        Author: formatProp(schema, 'Author', authorIds),
-        Format: formatProp(schema, 'Format', format),
-        Genre: formatProp(schema, 'Genre', item.genres || []),
-        'Total Pages': formatProp(schema, 'Total Pages', item.pages || 0),
-        'Current Page': formatProp(schema, 'Current Page', 0),
-        Status: formatProp(schema, 'Status', 'To Read'),
-        ...(goalId ? { Year: formatProp(schema, 'Year', [goalId]) } : {}),
-      };
+      const props = toProps(schema, {
+        Title: item.title,
+        Pic: item.cover || '',
+        Author: authorIds,
+        Format: format,
+        Genre: item.genres || [],
+        'Total Pages': item.total || item.pages || 0,
+        'Current Page': Number(progress.current) || 0,
+        Status: progress.status || 'To Read',
+        ...shared,
+      });
       const payload = {
         parent: { database_id: process.env.BOOKS_DB_ID },
-        properties: Object.fromEntries(Object.entries(props).filter(([, v]) => v !== undefined)),
+        properties: props,
       };
       if (item.cover) payload.cover = { type: 'external', external: { url: item.cover } };
       const created = await notionFetch('/pages', { method: 'POST', body: JSON.stringify(payload) });
@@ -132,25 +125,25 @@ export default async function handler(req, res) {
     const rawLang = d.original_language || '';
     const lang = LANG_MAP[rawLang] || (rawLang ? rawLang.toUpperCase() : null);
 
-    const props = {
-      Title: formatProp(schema, 'Title', d.title || d.name || item.title),
-      Pic: formatProp(schema, 'Pic', poster),
-      Type: formatProp(schema, 'Type', showType || (mediaType === 'movie' ? 'Movie' : 'Drama')),
-      Platform: formatProp(schema, 'Platform', platform),
-      Genre: formatProp(schema, 'Genre', (d.genres || []).map((g) => g.name)),
-      Language: formatProp(schema, 'Language', lang),
-      'IMDB Scoring': formatProp(schema, 'IMDB Scoring', d.vote_average ? Number(d.vote_average.toFixed(1)) : null),
-      'Total Eps': formatProp(schema, 'Total Eps', mediaType === 'movie' ? 1 : (d.number_of_episodes || 1)),
-      'Current Ep': formatProp(schema, 'Current Ep', 0),
-      Status: formatProp(schema, 'Status', 'Watchlist'),
-      Director: formatProp(schema, 'Director', dirIds),
-      Writer: formatProp(schema, 'Writer', writerVal),
-      'Top Cast': formatProp(schema, 'Top Cast', castIds),
-      ...(goalId ? { Year: formatProp(schema, 'Year', [goalId]) } : {}),
-    };
+    const props = toProps(schema, {
+      Title: item.title || d.title || d.name,
+      Pic: poster || '',
+      Type: showType || (mediaType === 'movie' ? 'Movie' : 'Drama'),
+      Platform: platform,
+      Genre: item.genres || (d.genres || []).map((g) => g.name),
+      Language: lang,
+      'IMDB Scoring': d.vote_average ? Number(d.vote_average.toFixed(1)) : null,
+      'Total Eps': item.total || (mediaType === 'movie' ? 1 : d.number_of_episodes || 1),
+      'Current Ep': Number(progress.current) || 0,
+      Status: progress.status || 'Watchlist',
+      Director: dirIds,
+      Writer: writerVal,
+      'Top Cast': castIds,
+      ...shared,
+    });
     const payload = {
       parent: { database_id: process.env.MOVIES_DB_ID },
-      properties: Object.fromEntries(Object.entries(props).filter(([, v]) => v !== undefined)),
+      properties: props,
     };
     if (poster) payload.cover = { type: 'external', external: { url: poster } };
     const created = await notionFetch('/pages', { method: 'POST', body: JSON.stringify(payload) });
